@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Đảo Rồng Nhỏ</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#2b2140;background:#8fd3ff}
+canvas{display:block;touch-action:none}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:9px 13px;background:#ffb938;color:#3a2400;cursor:pointer}
+button.alt{background:#e8e0f5;color:#2b2140}
+button:disabled{opacity:.45;cursor:default}
+#top{position:fixed;top:8px;left:8px;right:8px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.chip{background:#fffd;border-radius:20px;padding:5px 11px;font-weight:700;font-size:13px}
+#bar{position:fixed;left:0;right:0;bottom:calc(8px + env(safe-area-inset-bottom));display:flex;justify-content:center;gap:6px;flex-wrap:wrap;padding:0 6px}
+#panel{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:min(430px,calc(100% - 16px));max-height:68%;overflow:auto;background:#fffaf2;border-radius:18px;padding:14px;box-shadow:0 8px 30px #0005;display:none;font-size:14px;line-height:1.45}
+#panel h2{font-size:18px;margin-bottom:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.x{float:right;padding:4px 10px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.card{background:#f0eafa;border-radius:10px;padding:8px;text-align:center;font-size:12px}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid #fff;vertical-align:-2px;margin-right:4px}
+select,input,textarea{font:inherit;padding:7px;border-radius:9px;border:1px solid #bbb;max-width:100%}
+textarea{width:100%;height:70px;font-size:11px}
+#toast{position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#2b2140;color:#fff;border-radius:14px;padding:9px 15px;font-size:14px;width:max-content;max-width:92%;opacity:0;transition:.3s;pointer-events:none;text-align:center}
+#err{position:fixed;inset:0;display:none;place-content:center;text-align:center;padding:30px;background:#2b2140;color:#fff}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="top"></div>
+<div id="toast"></div>
+<div id="panel"></div>
+<div id="bar">
+  <button data-p="farm">🌱 Ruộng</button><button data-p="breed">💞 Lai tạo</button><button data-p="eggs">🥚 Trứng</button><button data-p="book">📖 Sổ Rồng</button><button data-p="stele">🪨 Bia đá</button><button data-p="menu" class="alt">⚙️</button>
+</div>
+<div id="err">Không tải được game. Hãy kiểm tra mạng rồi tải lại trang.</div>
+<script>addEventListener('error',e=>{if(e.target&&e.target.tagName==='SCRIPT')document.getElementById('err').style.display='grid'},true)</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ===== DỮ LIỆU =====
+const S={ // id: [tên, bậc(0 thường,1 hiếm,2 huyền thoại), màu thân, màu cánh]
+ fire:['Lửa',0,0xff5a36,0xffc23d], water:['Nước',0,0x35a7ff,0x9be7ff], earth:['Đất',0,0xa8743d,0xd9b36c], wind:['Gió',0,0x8fe3c0,0xffffff],
+ steam:['Hơi Nước',1,0xbfd0e8,0x7fb0d8], lava:['Dung Nham',1,0x8a1f1f,0xff7a00], storm:['Sấm',1,0x6a48d7,0xffe94a],
+ forest:['Rừng',1,0x3f9b46,0xb5e655], ice:['Băng',1,0xd5f6ff,0x66d0ff], sand:['Cát',1,0xeccb6f,0xc98a3c],
+ sun:['Thái Dương',2,0xffd21f,0xff5e1f], moon:['Nguyệt',2,0x2c3275,0xcfd6ff]};
+const HYBRID={'fire+water':'steam','earth+fire':'lava','fire+wind':'storm','earth+water':'forest','water+wind':'ice','earth+wind':'sand'};
+const LEGEND={'lava+storm':'sun','forest+ice':'moon'};
+const TIER=['Thường','Hiếm','Huyền thoại'], HATCH=[60,1800,14400], GEM=[1,3,10];
+const WEATHER=[['☀️ Trời quang',0x8fd3ff,1],['🔥 Nắng gắt',0xffc58a,1.15],['🌧️ Mưa',0x7d93a8,.7],['⛅ Trời quang',0xa8d8f0,.95],['🌕 Đêm trăng tròn',0x141a44,.4]];
+const ZONES=[['Núi lửa',4,'Mở công thức rồng Thái Dương',-13,-9],['Hồ băng',6,'Mở công thức rồng Nguyệt',13,-9],['Đền cổ',9,'+3% tỷ lệ huyền thoại',0,-15]];
+const CLUES=['"Lửa gặp nước, mây trắng bay lên."','"Đất nung trong lửa hóa dòng đỏ rực."','"Gió mang hơi nước lên núi, đông cứng lại."','"Khi dòng lửa chảy gặp tiếng sấm, mặt trời thức giấc."','"Băng giá và rừng sâu chỉ gặp nhau thật sự dưới trăng tròn."','"Đất nảy mầm khi uống nước. Lửa múa cùng gió thì rền vang. Gió cuốn đất thành đụn."'];
+const MAX_DRAGONS=20, MAX_EGGS=3, KEY='daorong_v1';
+const rnd=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.random()*a.length|0], $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const key=(a,b)=>[a,b].sort().join('+');
+
+// ===== LƯU GAME =====
+let nextId=1;
+function newDragon(sp,genes,shiny,stage=0){return{id:nextId++,sp,name:S[sp][0],stage,fed:0,rest:0,shiny,
+  wing:genes?.wing??S[sp][3],horn:genes?.horn??(Math.random()*3|0),tail:genes?.tail??(Math.random()*3|0)}}
+function fresh(){nextId=1;return{fruit:10,gems:0,dragons:[newDragon('fire',null,false,1),newDragon('water',null,false,1)],eggs:[],
+  plots:Array(6).fill(0),seen:['fire','water'],shinySeen:[],gifts:[],friends:{},pity:0,clues:0,speed:false,last:Date.now()}}
+function sanitize(o){
+  const n=(v,d=0)=>Number.isFinite(v)&&v>=0?v:d;
+  if(!o||!Array.isArray(o.dragons))throw Error('bad');
+  const dr=o.dragons.filter(d=>d&&S[d.sp]).slice(0,MAX_DRAGONS).map((d,i)=>({id:Number.isInteger(d.id)&&d.id>0?d.id:1000+i,sp:d.sp,name:String(d.name||S[d.sp][0]).slice(0,20),stage:d.stage?1:0,fed:n(d.fed),rest:n(d.rest),shiny:!!d.shiny,wing:n(d.wing,S[d.sp][3]),horn:n(d.horn)%3|0,tail:n(d.tail)%3|0}));
+  if(dr.length<2)throw Error('bad');
+  nextId=Math.max(...dr.map(d=>d.id))+1;
+  const friends=Object.fromEntries(Object.entries(o.friends||{}).filter(([k,v])=>/^\d+\+\d+$/.test(k)&&v>0));
+  const list=a=>[...new Set((Array.isArray(a)?a:[]).filter(x=>S[x]))];
+  return{fruit:n(o.fruit),gems:n(o.gems),dragons:dr,
+    eggs:(o.eggs||[]).filter(e=>e&&S[e.sp]).slice(0,MAX_EGGS).map(e=>({sp:e.sp,shiny:!!e.shiny,ready:n(e.ready),wing:n(e.wing,S[e.sp][3]),horn:n(e.horn)%3|0,tail:n(e.tail)%3|0})),
+    plots:Array.from({length:6},(_,i)=>n(o.plots?.[i])),seen:list([...(o.seen||[]),...dr.map(d=>d.sp)]),shinySeen:list(o.shinySeen),
+    gifts:(o.gifts||[]).filter(x=>x==='earth'||x==='wind'),friends,pity:n(o.pity),clues:Math.min(n(o.clues),CLUES.length),speed:!!o.speed,last:n(o.last,Date.now())};
+}
+let G, returning=false;
+try{const raw=localStorage.getItem(KEY);if(raw){G=sanitize(JSON.parse(raw));returning=true}}catch(e){}
+G??=fresh();
+function save(){G.last=Date.now();try{localStorage.setItem(KEY,JSON.stringify(G))}catch(e){}}
+const dur=sec=>sec*1000/(G.speed?60:1);
+const left=t=>{const s=Math.max(0,Math.ceil((t-Date.now())/1000));return s>=3600?`${s/3600|0}g ${s%3600/60|0}p`:s>=60?`${s/60|0}p ${s%60}s`:`${s}s`};
+const weather=()=>Math.floor(Date.now()/90000)%WEATHER.length;
+const zoneOpen=i=>G.seen.length>=ZONES[i][1];
+
+// ===== 3D =====
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3ff);
+const cam=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.1,300);
+const hemi=new THREE.HemisphereLight(0xffffff,0x556644,1.6), dirL=new THREE.DirectionalLight(0xfff2d0,1.6);dirL.position.set(8,15,6);scene.add(hemi,dirL);
+const mats={},mat=(c,o={})=>mats[c+JSON.stringify(o)]??=new THREE.MeshLambertMaterial({color:c,flatShading:true,...o});
+const GEO={ball:new THREE.IcosahedronGeometry(1,1),cone:new THREE.ConeGeometry(1,1,6),cyl:new THREE.CylinderGeometry(1,1,1,10),box:new THREE.BoxGeometry(1,1,1),oct:new THREE.OctahedronGeometry(1)};
+const wingShape=new THREE.Shape();wingShape.moveTo(0,0);wingShape.lineTo(1.5,.8);wingShape.lineTo(1.25,.1);wingShape.lineTo(.85,.25);wingShape.lineTo(.6,-.3);wingShape.lineTo(0,-.2);
+GEO.wing=new THREE.ShapeGeometry(wingShape);
+function mesh(g,c,sx,sy,sz,x=0,y=0,z=0,parent=scene,o){const m=new THREE.Mesh(GEO[g],mat(c,o));m.scale.set(sx,sy,sz);m.position.set(x,y,z);parent.add(m);return m}
+
+// Đảo, biển, địa hình
+mesh('cyl',0x2e8fd0,150,.2,150,0,-1.6,0);
+mesh('cyl',0xe8d193,21,1.4,21,0,-.9,0);
+mesh('cyl',0x77c255,19.5,1,19.5,0,-.5,0);
+const HOME={fire:[-8,2],water:[8,3],earth:[-4,-7],wind:[5,-7]};
+mesh('cyl',0x3aa6e8,4,.1,3.4,8,.04,3);                       // hồ
+for(let i=0;i<9;i++)mesh('oct',0x6d4a44,rnd(.3,.9),rnd(.3,.8),rnd(.3,.9),-8+rnd(-2.6,2.6),.2,2+rnd(-2.6,2.6)); // đá nóng
+mesh('ball',0x8ed061,3.6,1.1,3.6,5,0,-7);                     // đồi
+for(let i=0;i<8;i++)mesh('box',0x9c8a70,rnd(.4,1),rnd(.3,1.2),rnd(.4,1),-4+rnd(-2.5,2.5),.3,-7+rnd(-2,2));
+{ // cây & cỏ dùng InstancedMesh cho nhẹ
+  const d=new THREE.Object3D();
+  const spots=[];while(spots.length<26){const a=rnd(0,6.28),r=rnd(15,18.5);spots.push([Math.cos(a)*r,Math.sin(a)*r])}
+  const inst=(g,c,n,fn)=>{const m=new THREE.InstancedMesh(GEO[g],mat(c),n);for(let i=0;i<n;i++){fn(i,d);d.updateMatrix();m.setMatrixAt(i,d.matrix)}scene.add(m)};
+  inst('cyl',0x8b5a2b,26,i=>{d.position.set(spots[i][0],.6,spots[i][1]);d.scale.set(.22,1.2,.22)});
+  inst('cone',0x2f8f4e,26,i=>{d.position.set(spots[i][0],2.1,spots[i][1]);d.scale.set(1.1,2.2,1.1)});
+  inst('cone',0x5aaa3c,220,()=>{const a=rnd(0,6.28),r=Math.sqrt(Math.random())*18.5;d.position.set(Math.cos(a)*r,.12,Math.sin(a)*r);d.scale.set(.09,rnd(.15,.35),.09)});
+}
+// Ruộng Quả Rồng
+const plots=[];
+for(let i=0;i<6;i++){
+  const x=-3+(i%3)*3,z=8+(i/3|0)*3;
+  const soil=mesh('box',0x8a5a35,2.4,.25,2.4,x,.1,z);soil.userData.plot=i;
+  const crop=new THREE.Group();crop.position.set(x,.2,z);scene.add(crop);
+  for(const[a,b]of[[-.5,-.5],[.5,-.3],[-.2,.55]]){mesh('cone',0x2f9e44,.35,.9,.35,a,.45,b,crop);mesh('ball',0xff3d7f,.25,.28,.25,a,.95,b,crop).name='fruit'}
+  plots.push({soil,crop});
+}
+// Vùng trong sương
+const zoneObj=ZONES.map(([,, ,x,z],i)=>{
+  const g=new THREE.Group();g.position.set(x,0,z);scene.add(g);
+  if(i===0){mesh('cone',0x4a3238,3.2,4,3.2,0,2,0,g);mesh('cyl',0xff5a00,.8,.2,.8,0,3.6,0,g,{emissive:0xff3300})}
+  if(i===1){mesh('cyl',0xcff4ff,3,.15,3,0,.08,0,g);for(let k=0;k<7;k++)mesh('oct',0x9fe0ff,.35,rnd(.8,1.8),.35,rnd(-2.5,2.5),.8,rnd(-2.5,2.5),g)}
+  if(i===2){mesh('box',0xbdb39a,5,.4,3,0,.2,0,g);for(const px of[-2,-.7,.7,2])mesh('cyl',0xd8cfb4,.25,2.4,.25,px,1.6,0,g);mesh('box',0xbdb39a,5,.5,1.2,0,3,0,g)}
+  const fog=new THREE.Group();g.add(fog);
+  for(let k=0;k<12;k++)mesh('ball',0xeef2ff,rnd(1.2,2.4),rnd(1,1.8),rnd(1.2,2.4),rnd(-2.4,2.4),rnd(.6,3),rnd(-2.4,2.4),fog,{transparent:true,opacity:.62,depthWrite:false});
+  return fog;
+});
+// Mưa
+const rainGeo=new THREE.BufferGeometry(),rainPos=new Float32Array(900);
+for(let i=0;i<300;i++)rainPos.set([rnd(-20,20),rnd(0,16),rnd(-20,20)],i*3);
+rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPos,3));
+const rain=new THREE.Points(rainGeo,new THREE.PointsMaterial({color:0xcfe8ff,size:.12}));scene.add(rain);
+// Tim
+const hc=document.createElement('canvas');hc.width=hc.height=64;const hx=hc.getContext('2d');hx.font='50px sans-serif';hx.textAlign='center';hx.fillText('💗',32,50);
+const heartMat=new THREE.SpriteMaterial({map:new THREE.CanvasTexture(hc)});
+
+// ===== RỒNG =====
+function buildDragon(d){
+  const [,tier,body,]=S[d.sp], root=new THREE.Group(), g=new THREE.Group();root.add(g);
+  const glow=d.shiny?{emissive:0x555533}:{};
+  const P=(geo,c,...a)=>mesh(geo,c,...a,g,glow);
+  P('ball',body,.62,.55,.82,0,.75,0);
+  P('ball',0xfff0c9,.45,.4,.6,0,.62,.18);
+  const hs=d.stage?1:1.2, head=new THREE.Group();head.position.set(0,1.38,.68);head.scale.setScalar(hs);g.add(head);
+  mesh('ball',body,.43,.4,.42,0,0,0,head,glow);mesh('ball',body,.25,.19,.28,0,-.08,.38,head,glow);
+  for(const s of[-1,1]){
+    mesh('ball',0xffffff,.12,.13,.08,s*.2,.1,.36,head);mesh('ball',0x161020,.06,.08,.04,s*.2,.1,.43,head);
+    if(d.horn===0)mesh('cone',d.wing,.09,.42,.09,s*.2,.45,-.05,head,glow);
+    if(d.horn===1){const h=mesh('cone',d.wing,.13,.55,.13,s*.34,.28,-.2,head,glow);h.rotation.set(-.8,0,-s*.7)}
+    if(d.horn===2){mesh('ball',d.wing,.12,.12,.12,s*.22,.52,0,head,glow);mesh('cyl',body,.03,.3,.03,s*.22,.36,0,head,glow)}
+    for(const z of[-.38,.4])mesh('cyl',body,.15,.45,.15,s*.36,.22,z,g,glow);
+  }
+  const wings=[-1,1].map(s=>{const w=new THREE.Group();w.position.set(s*.45,1.05,-.05);const m=mesh('wing',d.wing,s,1,1,0,0,0,w,{side:THREE.DoubleSide,emissive:new THREE.Color(d.wing).multiplyScalar(d.shiny?.55:.3).getHex()});m.scale.multiplyScalar(d.stage?1:.65);g.add(w);return w});
+  for(let i=0;i<3;i++)P('ball',body,.3-i*.07,.27-i*.06,.34,0,.68-i*.08,-.8-i*.38);
+  if(d.tail===0)P('oct',d.wing,.22,.28,.22,0,.5,-1.95);
+  if(d.tail===1){const t=P('cone',d.wing,.2,.55,.2,0,.5,-2);t.rotation.x=-1.57}
+  if(d.tail===2)for(const s of[-1,0,1])P('ball',d.wing,.12,.12,.12,s*.18,.52,-1.9-(s?0:.14));
+  if(tier>0)for(let i=0;i<3;i++)P('cone',d.wing,.1,.28+tier*.06,.1,0,1.34-i*.09,.15-i*.36);
+  const sparks=[];if(d.shiny||tier===2)for(let i=0;i<4;i++)sparks.push(mesh('oct',0xfff6a0,.08,.12,.08,0,0,0,root,{emissive:0xffee66}));
+  const shadow=mesh('cyl',0x000000,.7,.01,.9,0,.03,0,root,{transparent:true,opacity:.18});
+  const heart=new THREE.Sprite(heartMat);heart.position.y=2.5;heart.scale.setScalar(.7);heart.visible=false;root.add(heart);
+  root.scale.setScalar(d.stage?1:.62);
+  root.traverse(o=>o.userData.dragon=d.id);
+  return{root,g,head,wings,sparks,shadow,heart};
+}
+const actors=new Map();
+function homeFor(sp){const b=sp in HOME?[sp]:Object.keys(HYBRID).find(k=>HYBRID[k]===sp)?.split('+')??['fire','water','earth','wind'];return HOME[pick(b)]}
+function spawn(d,pos){
+  const old=actors.get(d.id);if(old){pos??=old.root.position.clone();scene.remove(old.root)}
+  const a=buildDragon(d),h=homeFor(d.sp);
+  a.root.position.copy(pos??new THREE.Vector3(h[0]+rnd(-2,2),0,h[1]+rnd(-2,2)));
+  Object.assign(a,{d,target:a.root.position.clone(),wait:rnd(0,3),phase:rnd(0,6),hop:0});
+  scene.add(a.root);actors.set(d.id,a);
+}
+function syncAll(){for(const a of actors.values())scene.remove(a.root);actors.clear();G.dragons.forEach(d=>spawn(d))}
+function clampIsland(v){const r=Math.hypot(v.x,v.z);if(r>17){v.x*=17/r;v.z*=17/r}return v}
+function newTarget(a){
+  const others=[...actors.values()].filter(o=>o!==a);
+  if(others.length&&Math.random()<.3){const o=pick(others);a.target.copy(o.root.position).add(new THREE.Vector3(rnd(-1.5,1.5),0,rnd(-1.5,1.5)))}
+  else{const h=Math.random()<.7?homeFor(a.d.sp):[rnd(-12,12),rnd(-10,10)];a.target.set(h[0]+rnd(-3,3),0,h[1]+rnd(-3,3))}
+  clampIsland(a.target).y=0;
+}
+const friend=(a,b)=>G.friends[key(String(a),String(b))]||0;
+
+// Trứng & mảnh bia
+const eggGroup=new THREE.Group();scene.add(eggGroup);
+function syncEggs(){eggGroup.clear();G.eggs.forEach((e,i)=>{mesh('cyl',0xb9874b,.8,.25,.8,-2+i*2,.12,4,eggGroup).userData.egg=i;const m=mesh('ball',S[e.sp][2],.45,.62,.45,-2+i*2,.8,4,eggGroup);m.userData.egg=i})}
+let shard=null,shardWait=20;
+function dropShard(){shard=mesh('oct',0x9a7bff,.35,.55,.35,rnd(-11,11),.8,rnd(-5,6),scene,{emissive:0x4422aa});shard.userData.shard=true}
+
+// ===== LAI TẠO =====
+function odds(a,b,useGem){
+  if(a.sp===b.sp)return{list:[[a.sp,100]],note:'Cùng loài: chắc chắn ra loài đó.'};
+  const k=key(a.sp,b.sp), bonus=(friend(a.id,b.id)>=100?5:0)+(useGem?5:0);
+  let rare=null,p=0,note='Cặp này chỉ ra loài của bố hoặc mẹ.';
+  if(HYBRID[k]){rare=HYBRID[k];p=20+bonus;const w=weather();
+    if((w===2&&(rare==='ice'||rare==='forest'))||(w===1&&(rare==='lava'||rare==='sand'))){p+=10;note='Thời tiết đang ủng hộ cặp này: +10%.'}else note='Cặp này có thể ra rồng hiếm.'}
+  else if(LEGEND[k]){const l=LEGEND[k],z=l==='sun'?0:1;
+    if(!zoneOpen(z))note=`Cần mở vùng ${ZONES[z][0]} (${ZONES[z][1]} loài).`;
+    else if(l==='moon'&&weather()!==4)note='Cặp này đang chờ đêm trăng tròn...';
+    else{rare=l;p=5+G.pity+bonus+(zoneOpen(2)?3:0);note='Cơ hội huyền thoại!'}}
+  p=Math.min(p,100);
+  const list=[[a.sp,(100-p)/2],[b.sp,(100-p)/2]];if(rare)list.push([rare,p]);
+  return{list,note,rare};
+}
+function roll(list){let r=Math.random()*100;for(const[s,p]of list){if((r-=p)<0)return s}return list[0][0]}
+function breed(a,b,useGem){
+  const now=Date.now();
+  if(!a||!b||a===b||!a.stage||!b.stage||S[a.sp][1]===2||S[b.sp][1]===2||a.rest>now||b.rest>now)return toast('Hai rồng này chưa lai được.');
+  if(G.eggs.length>=MAX_EGGS)return toast('Ổ ấp đã đầy (tối đa 3 trứng).');
+  if(G.dragons.length+G.eggs.length>=MAX_DRAGONS)return toast('Đảo đã đông. Hãy thả bớt rồng trùng.');
+  if(G.fruit<5)return toast('Cần 5 quả.');
+  const o=odds(a,b,useGem);useGem=useGem&&o.rare&&G.gems>=3;
+  const real=odds(a,b,useGem), sp=roll(real.list);
+  G.fruit-=5;if(useGem)G.gems-=3;
+  if(S[real.rare]?.[1]===2)G.pity=sp===real.rare?0:G.pity+1;
+  const sh=a.shiny&&b.shiny?.3:a.shiny||b.shiny?.15:.03, gene=(x,y,alt)=>Math.random()<.05?alt:pick([x,y]);
+  G.eggs.push({sp,shiny:Math.random()<sh,ready:now+dur(HATCH[S[sp][1]]),wing:gene(a.wing,b.wing,pick(Object.values(S))[3]),horn:gene(a.horn,b.horn,Math.random()*3|0),tail:gene(a.tail,b.tail,Math.random()*3|0)});
+  a.rest=b.rest=now+dur(120);
+  syncEggs();save();beep(660);toast('🥚 Đã có trứng! Chờ nở nhé.');show('eggs');
+}
+function discover(sp,shiny){
+  if(!G.seen.includes(sp))G.seen.push(sp);
+  if(shiny&&!G.shinySeen.includes(sp))G.shinySeen.push(sp);
+  for(const[need,el]of[[3,'earth'],[6,'wind']])if(G.seen.length>=need&&!G.gifts.includes(el))G.gifts.push(el);
+}
+function giveGifts(){ // trứng quà chờ đến khi có ổ trống
+  for(const el of['earth','wind'])if(G.gifts.includes(el)&&!G.seen.includes(el)&&!G.eggs.some(e=>e.sp===el)&&G.eggs.length<MAX_EGGS){
+    G.eggs.push({sp:el,shiny:false,ready:Date.now()+dur(60),wing:S[el][3],horn:Math.random()*3|0,tail:Math.random()*3|0});syncEggs();toast(`🎁 Quà: trứng rồng ${S[el][0]}!`);save()}
+}
+function hatch(i){
+  const e=G.eggs[i];if(!e||e.ready>Date.now())return;
+  if(G.dragons.length>=MAX_DRAGONS)return toast('Đảo đã đầy, hãy thả bớt rồng.');
+  G.eggs.splice(i,1);
+  const isNew=!G.seen.includes(e.sp),d=newDragon(e.sp,e,e.shiny);G.dragons.push(d);
+  discover(e.sp,e.shiny);spawn(d,new THREE.Vector3(0,0,4));syncEggs();giveGifts();save();beep(880);
+  toast(`${isNew?'✨ Loài mới! ':''}${e.shiny?'💎 Lấp lánh! ':''}Rồng ${S[e.sp][0]} (${TIER[S[e.sp][1]]}) đã nở.`);show('dragon',d.id);
+}
+function feed(d,n){
+  const a=actors.get(d.id);
+  n=Math.min(n,G.fruit,d.stage?1:10-d.fed);
+  if(n<=0)return toast('Hết quả rồi. Ra ruộng thu hoạch nhé.');
+  G.fruit-=n;a.hop=1;beep(520);
+  if(!d.stage){d.fed+=n;if(d.fed>=10){d.stage=1;spawn(d);toast(`🎉 ${d.name} đã trưởng thành!`)}}
+  else toast(`${d.name} ăn ngon lành 😋`);
+  save();
+}
+function tapPlot(i,quiet){
+  const t=G.plots[i];
+  if(!t){G.plots[i]=Date.now()+dur(30);if(!quiet)beep(300)}
+  else if(t<=Date.now()){G.plots[i]=0;G.fruit+=3;if(!quiet){beep(700);toast('+3 Quả Rồng 🍓')}}
+  else if(!quiet)toast('Còn '+left(t));
+  save();
+}
+
+// ===== GIAO DIỆN =====
+let actx;function beep(f){try{actx??=new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.setValueAtTime(.07,actx.currentTime);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+.2);o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.2)}catch(e){}}
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(tt);tt=setTimeout(()=>t.style.opacity=0,3200)}
+let view=null,arg=null,sel={a:null,b:null,gem:false};
+const dot=c=>`<span class="dot" style="background:#${c.toString(16).padStart(6,'0')}"></span>`;
+const byId=id=>G.dragons.find(d=>d.id===+id);
+function show(v,x){view=v;arg=x;render()}
+function close(){view=null;$('panel').style.display='none'}
+function render(){
+  if(!view)return;
+  const p=$('panel'),now=Date.now();let h='';
+  if(view==='farm')h=`<h2>Ruộng Quả Rồng</h2><p>Mỗi ô chín sau ${G.speed?'vài giây':'30 giây'}, cho 3 quả.</p><div class="grid">${G.plots.map((t,i)=>`<button class="${t&&t<=now?'':'alt'}" data-act="plot" data-v="${i}">${!t?'Trồng':t<=now?'🍓 Thu':left(t)}</button>`).join('')}</div><div class="row"><button data-act="all">Thu & trồng tất cả</button></div>`;
+  if(view==='eggs')h=`<h2>Ổ ấp (${G.eggs.length}/${MAX_EGGS})</h2>${G.eggs.map((e,i)=>`<div class="row">🥚 <b>Trứng ${TIER[S[e.sp][1]].toLowerCase()}</b><span style="flex:1">${e.ready<=now?'Sẵn sàng!':left(e.ready)}</span><button data-act="hatch" data-v="${i}" ${e.ready>now?'disabled':''}>Nở</button></div>`).join('')||'<p>Chưa có trứng. Hãy lai hai rồng trưởng thành.</p>'}`;
+  if(view==='breed'){
+    const ok=G.dragons.filter(d=>d.stage&&S[d.sp][1]<2);
+    const opts=cur=>'<option value="">-- chọn rồng --</option>'+ok.map(d=>`<option value="${d.id}" ${cur===d.id?'selected':''}>${esc(d.name)} · ${S[d.sp][0]}${d.shiny?' 💎':''}${d.rest>now?' (nghỉ '+left(d.rest)+')':''}</option>`).join('');
+    const a=byId(sel.a),b=byId(sel.b);let info='<p>Chọn bố và mẹ (rồng trưởng thành, không phải huyền thoại).</p>';
+    if(a&&b&&a!==b){const o=odds(a,b,sel.gem&&G.gems>=3);
+      info=`<p>${o.note}${friend(a.id,b.id)>=100?' 💗 Bạn thân +5%.':''}</p>${o.list.map(([s,pc])=>`<div class="row">${dot(G.seen.includes(s)?S[s][2]:0x999999)}<span style="flex:1">${G.seen.includes(s)?S[s][0]:'??? ('+TIER[S[s][1]]+')'}</span><b>${+pc.toFixed(1)}%</b></div>`).join('')}
+      ${o.rare?`<label class="row"><input type="checkbox" data-sel="gem" ${sel.gem&&G.gems>=3?'checked':''} ${G.gems<3?'disabled':''}> Dùng 3 💠 để +5% (đang có ${G.gems})</label>`:''}
+      <button data-act="breed" ${a.rest>now||b.rest>now?'disabled':''}>Lai tạo (5 🍓)</button>`}
+    h=`<h2>Lai tạo</h2><div class="row"><select data-sel="a">${opts(sel.a)}</select><select data-sel="b">${opts(sel.b)}</select></div>${info}`;
+  }
+  if(view==='dragon'){
+    const d=byId(arg);if(!d)return close();
+    const pals=G.dragons.filter(o=>o!==d&&friend(d.id,o.id)>=100).map(o=>esc(o.name));
+    const dup=G.dragons.filter(o=>o.sp===d.sp).length>1;
+    h=`<h2>${dot(S[d.sp][2])}${esc(d.name)} ${d.shiny?'💎':''}</h2><p>Rồng ${S[d.sp][0]} · ${TIER[S[d.sp][1]]} · ${d.stage?'Trưởng thành':`Con non (ăn ${d.fed}/10)`}</p><p>💗 Bạn thân: ${pals.join(', ')||'chưa có (kéo rồng lại gần nhau)'}</p>
+    <div class="row"><button data-act="feed" data-v="1">Cho ăn 🍓</button>${d.stage?'':'<button data-act="feed" data-v="10">Cho ăn no</button>'}<button class="alt" data-act="pet">Vuốt ve</button></div>
+    <div class="row"><input id="nm" maxlength="20" value="${esc(d.name)}"><button class="alt" data-act="rename">Đổi tên</button></div>
+    <button class="alt" data-act="release" ${dup?'':'disabled'}>Thả về trời (+${GEM[S[d.sp][1]]} 💠)</button>${dup?'':'<p><small>Chỉ thả được khi còn con khác cùng loài.</small></p>'}`;
+  }
+  if(view==='book'){
+    h=`<h2>Sổ Rồng ${G.seen.length}/12 · 💎 ${G.shinySeen.length}/12</h2><div class="grid">${Object.entries(S).map(([k,s])=>{const v=G.seen.includes(k);return`<div class="card">${dot(v?s[2]:0x999999)}<br><b>${v?s[0]:'???'}</b><br>${TIER[s[1]]}${G.shinySeen.includes(k)?' 💎':''}</div>`}).join('')}</div>
+    <p style="margin-top:8px">${ZONES.map((z,i)=>`${zoneOpen(i)?'✅':'🔒'} ${z[0]} (${z[1]} loài): ${z[2]}`).join('<br>')}</p><p>🎁 Đủ 3 loài tặng trứng Đất, đủ 6 loài tặng trứng Gió.</p>`;
+  }
+  if(view==='stele')h=`<h2>Bia đá (${G.clues}/${CLUES.length})</h2><p>Nhặt mảnh tím trên đảo để giải mã công thức.</p>${CLUES.slice(0,G.clues).map(c=>`<p class="card" style="margin-top:6px">${c}</p>`).join('')}`;
+  if(view==='menu')h=`<h2>Cài đặt</h2><p>Chạm rồng để xem. Kéo rồng để dời chỗ. Kéo nền để xoay, cuộn hoặc chụm để phóng to.</p><label class="row"><input type="checkbox" data-sel="speed" ${G.speed?'checked':''}> Chế độ chơi thử (nhanh gấp 60 lần)</label>
+    <textarea id="code" placeholder="Mã lưu game"></textarea><div class="row"><button data-act="export">Xuất mã</button><button data-act="import">Nhập mã</button><button class="alt" data-act="reset">Chơi lại từ đầu</button></div>`;
+  p.innerHTML=`<button class="alt x" data-act="close">✕</button>${h}`;p.style.display='block';
+}
+let holding=false;
+$('panel').addEventListener('pointerdown',()=>holding=true);
+for(const ev of['pointerup','pointercancel'])addEventListener(ev,()=>setTimeout(()=>holding=false,50));
+$('bar').onclick=e=>{const v=e.target.dataset.p;if(v)view===v?close():show(v)};
+$('panel').addEventListener('change',e=>{const k=e.target.dataset.sel;if(!k)return;
+  if(k==='speed'){G.speed=e.target.checked;
+    const f=G.speed?1/60:60,now=Date.now(),adj=t=>t>now?now+(t-now)*f:t;   // đổi cả đồng hồ đang chạy
+    G.plots=G.plots.map(adj);G.eggs.forEach(x=>x.ready=adj(x.ready));G.dragons.forEach(x=>x.rest=adj(x.rest));save()}
+  else sel[k]=k==='gem'?e.target.checked:+e.target.value;
+  render()});
+$('panel').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b)return;const{act,v}=b.dataset,d=byId(arg);
+  if(act==='close')return close();
+  if(act==='plot')tapPlot(+v);
+  if(act==='all'){const before=G.fruit;G.plots.forEach((t,i)=>{if(t&&t<=Date.now())tapPlot(i,true);if(!G.plots[i])tapPlot(i,true)});beep(700);if(G.fruit>before)toast(`+${G.fruit-before} 🍓`)}
+  if(act==='hatch')return hatch(+v);
+  if(act==='breed')return breed(byId(sel.a),byId(sel.b),sel.gem);
+  if(act==='feed'&&d)feed(d,+v);
+  if(act==='pet'&&d){actors.get(d.id).hop=1;beep(600);toast(`${d.name} dụi đầu vào tay bạn 🥰`)}
+  if(act==='rename'&&d){d.name=$('nm').value.trim().slice(0,20)||S[d.sp][0];save()}
+  if(act==='release'&&d&&G.dragons.filter(o=>o.sp===d.sp).length>1&&confirm(`Thả ${d.name} về trời?`)){
+    G.gems+=GEM[S[d.sp][1]];G.dragons=G.dragons.filter(o=>o!==d);scene.remove(actors.get(d.id).root);actors.delete(d.id);
+    for(const k in G.friends)if(k.split('+').includes(String(d.id)))delete G.friends[k];save();return close()}
+  if(act==='export'){const c=btoa(unescape(encodeURIComponent(JSON.stringify(G))));$('code').value=c;$('code').select();navigator.clipboard?.writeText(c).catch(()=>{});return toast('Đã tạo mã. Hãy cất giữ cẩn thận.')}
+  if(act==='import'){try{const n=sanitize(JSON.parse(decodeURIComponent(escape(atob($('code').value.trim())))));G=n;reload();toast('Đã nhập game.')}catch(err){toast('Mã không hợp lệ.')}return}
+  if(act==='reset'){if(confirm('Xóa toàn bộ tiến trình?')){G=fresh();reload()}return}
+  render();
+});
+function reload(){sel={a:null,b:null,gem:false};syncAll();syncEggs();save();close()}
+
+// ===== CHẠM / KÉO / CAMERA =====
+const view3d={yaw:0,pitch:.8,dist:34},ray=new THREE.Raycaster(),ground=new THREE.Plane(new THREE.Vector3(0,1,0),0),pointers=new Map();
+let down=null,pinch=0;
+function cast(e){ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),cam)}
+function hit(){
+  for(const h of ray.intersectObjects(scene.children,true)){
+    const u=h.object.userData;
+    if('dragon'in u)return{dragon:u.dragon};
+    if('egg'in u&&h.object.parent===eggGroup)return{egg:u.egg};
+    if('plot'in u)return{plot:u.plot};
+    if(u.shard)return{shard:true};
+    if(h.object.parent?.parent===scene&&plots.some(p=>p.crop===h.object.parent))return{plot:plots.findIndex(p=>p.crop===h.object.parent)};
+  }
+  return{};
+}
+const cv=renderer.domElement;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);
+  if(pointers.size===1){cast(e);down={x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,moved:false,...hit()}}else down=null;pinch=0});
+cv.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,e);
+  if(pointers.size===2){const[a,b]=[...pointers.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);if(pinch)zoom(pinch/d);pinch=d;return}
+  if(!down)return;
+  if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)down.moved=true;
+  if(down.moved){
+    if(down.dragon){const a=actors.get(down.dragon),v=new THREE.Vector3();cast(e);if(a&&ray.ray.intersectPlane(ground,v)){clampIsland(v);a.root.position.copy(v);a.target.copy(v);a.wait=6}}
+    else{view3d.yaw-=(e.clientX-down.px)*.006;view3d.pitch=Math.min(1.35,Math.max(.35,view3d.pitch+(e.clientY-down.py)*.004))}
+  }
+  down.px=e.clientX;down.py=e.clientY;
+});
+function up(e){
+  pointers.delete(e.pointerId);
+  if(down&&!down.moved&&e.type==='pointerup'){
+    if(down.dragon){show('dragon',down.dragon);actors.get(down.dragon).hop=1;beep(600)}
+    else if(down.egg!==undefined){G.eggs[down.egg].ready<=Date.now()?hatch(down.egg):show('eggs')}
+    else if(down.plot!==undefined){tapPlot(down.plot);render()}
+    else if(down.shard){scene.remove(shard);shard=null;shardWait=G.speed?5:90;G.clues=Math.min(CLUES.length,G.clues+1);save();beep(990);show('stele')}
+    else close();
+  }
+  down=null;
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function zoom(f){view3d.dist=Math.min(70,Math.max(12,view3d.dist*f))}
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.1:.9)},{passive:false});
+function resize(){cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?65:50;cam.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize);resize();if(cam.aspect<1)view3d.dist=40;
+
+// ===== VÒNG LẶP =====
+const clock=new THREE.Clock(),sky=new THREE.Color();let slow=0;
+function tick(){
+  const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime,w=weather(),wd=WEATHER[w];
+  const cy=Math.sin(view3d.pitch)*view3d.dist,cr=Math.cos(view3d.pitch)*view3d.dist;
+  cam.position.set(Math.sin(view3d.yaw)*cr,cy,Math.cos(view3d.yaw)*cr);cam.lookAt(0,0,0);
+  scene.background.lerp(sky.setHex(wd[1]),dt);hemi.intensity=1.6*wd[2];dirL.intensity=1.6*wd[2];
+  rain.visible=w===2;
+  if(rain.visible){for(let i=1;i<900;i+=3){rainPos[i]-=dt*14;if(rainPos[i]<0)rainPos[i]=16}rainGeo.attributes.position.needsUpdate=true}
+  const list=[...actors.values()];
+  for(const a of list){
+    const pos=a.root.position,dx=a.target.x-pos.x,dz=a.target.z-pos.z,dist=Math.hypot(dx,dz),dragged=down?.moved&&down.dragon===a.d.id;
+    let walking=false;
+    if(!dragged){
+      if(a.wait>0)a.wait-=dt;
+      else if(dist<.2){a.wait=rnd(2,6);newTarget(a)}
+      else{walking=true;const s=Math.min(dist,dt*1.5);pos.x+=dx/dist*s;pos.z+=dz/dist*s;
+        let turn=Math.atan2(dx,dz)-a.root.rotation.y;turn=Math.atan2(Math.sin(turn),Math.cos(turn));a.root.rotation.y+=turn*Math.min(1,dt*6)}
+    }
+    const fly=a.d.sp==='wind'||a.d.sp==='storm'||a.d.sp==='moon', T=t+a.phase;
+    a.hop=Math.max(0,a.hop-dt*1.5);
+    a.g.position.y=(fly?.8+Math.sin(T*2)*.2:walking?Math.abs(Math.sin(T*8))*.15:0)+Math.sin(a.hop*Math.PI)*1.2+(dragged?.8:0);
+    a.g.scale.y=1+Math.sin(T*2.5)*.02;
+    a.head.rotation.x=!walking&&a.wait>3?.25:Math.sin(T*1.5)*.06;
+    const flap=Math.sin(T*(fly||walking?9:2.5))*(fly?.7:.3);a.wings[0].rotation.z=-flap;a.wings[1].rotation.z=flap;
+    a.sparks.forEach((s,i)=>{const q=T*1.5+i*1.57;s.position.set(Math.cos(q)*1.3,1+Math.sin(q*2)*.5,Math.sin(q)*1.3);s.rotation.y=q*3});
+    a.heart.visible=false;
+  }
+  // tình bạn: ở gần nhau thì thân dần
+  for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+    const A=list[i],B=list[j];
+    if(A.root.position.distanceToSquared(B.root.position)<7){
+      const k=key(String(A.d.id),String(B.d.id));G.friends[k]=Math.min(100,(G.friends[k]||0)+dt*(G.speed?40:5));
+      if(G.friends[k]>=100){A.heart.visible=B.heart.visible=true}
+    }
+  }
+  plots.forEach((p,i)=>{const at=G.plots[i];p.crop.visible=!!at;if(at){const g=Math.min(1,Math.max(.15,1-(at-Date.now())/dur(30)));p.crop.scale.setScalar(g);p.crop.children.forEach(c=>{if(c.name==='fruit')c.visible=g>=1})}});
+  eggGroup.children.forEach(m=>{const e=G.eggs[m.userData.egg];if(e&&m.geometry===GEO.ball)m.rotation.z=e.ready<=Date.now()?Math.sin(t*12)*.2:0});
+  zoneObj.forEach((f,i)=>{f.visible=!zoneOpen(i);f.rotation.y=Math.sin(t*.2+i)*.3});
+  if(!shard&&G.clues<CLUES.length&&(shardWait-=dt)<=0)dropShard();
+  if(shard){shard.rotation.y+=dt*2;shard.position.y=.9+Math.sin(t*3)*.2}
+  if((slow-=dt)<=0){
+    slow=1;giveGifts();
+    $('top').innerHTML=`<span class="chip">🍓 ${G.fruit}</span><span class="chip">💠 ${G.gems}</span><span class="chip">📖 ${G.seen.length}/12</span><span class="chip">${wd[0]}</span>${G.speed?'<span class="chip">⏩ x60</span>':''}`;
+    // chỉ vẽ lại các bảng đếm giờ
+    if((view==='farm'||view==='eggs')&&!holding)render();
+  }
+  renderer.render(scene,cam);
+}
+setInterval(save,5000);
+addEventListener('visibilitychange',()=>{if(document.hidden)save()});
+addEventListener('pagehide',save);
+const away=Date.now()-G.last;
+discover('fire');discover('water');syncAll();syncEggs();
+renderer.setAnimationLoop(tick);
+if(returning&&away>60000){const r=G.eggs.filter(e=>e.ready<=Date.now()).length,f=G.plots.filter(x=>x&&x<=Date.now()).length;toast(`Chào mừng trở lại! ${r} trứng sẵn nở, ${f} ô quả đã chín.`)}
+else if(!returning)toast('Chạm ruộng để trồng quả, chạm rồng để chăm sóc.');
+window.__game={actors,cam,get G(){return G},odds,breed,hatch,byId,show,weather,view3d};
+</script>
+</body>
+</html>
